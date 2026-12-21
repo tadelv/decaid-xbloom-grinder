@@ -81,6 +81,41 @@ function createPlugin(host) {
   let realDriver = null;
   let driverFactory = null;
 
+  // Send Grind: with the setting on, a changed `context.grinderSetting` (the
+  // skin's Grind tile) is sent to the grinder. The first workflow after a load
+  // is only the starting point, not an edit.
+  let sendGrind = false;
+  let workflowSeen = false;
+  let workflowGrind = null;
+  let sendingGrind = false;
+
+  function handleWorkflow(workflow) {
+    const value = parseFloat(workflow && workflow.context && workflow.context.grinderSetting);
+    const grind = Number.isFinite(value)
+      ? Math.min(GRIND_MAX, Math.max(GRIND_MIN, Math.round(value)))
+      : null;
+    const edited = workflowSeen && grind !== workflowGrind;
+    workflowSeen = true;
+    workflowGrind = grind;
+    if (sendGrind && edited) sendWorkflowGrind();
+  }
+
+  // One write at a time; an edit made while a write is in flight goes out next,
+  // so the grinder always ends on the last value.
+  async function sendWorkflowGrind() {
+    if (sendingGrind) return;
+    sendingGrind = true;
+    try {
+      while (boundDriver && live.connected && workflowGrind !== null && workflowGrind !== live.grind) {
+        await boundDriver.setGrindSetting(workflowGrind);
+      }
+    } catch (error) {
+      log("send grind failed: " + ((error && error.message) || error));
+    } finally {
+      sendingGrind = false;
+    }
+  }
+
   function storageRead(key) {
     if (typeof host.storage !== "function") return Promise.resolve(null);
     return new Promise(function (resolve) {
@@ -205,7 +240,7 @@ function createPlugin(host) {
           kind: "tile-hint",
           tile: "grind",
           // Streamline's own Grind value is only recorded with the shot; it does
-          // not command the grinder. A `call` is the one skin action that runs
+          // not command the grinder unless the Send Grind setting is on. A `call` is the one skin action that runs
           // plugin code, so the grind pill opens the numpad and sends the value
           // to the device through `set-grind`.
           text: "Grind " + live.grind,
@@ -683,6 +718,7 @@ function createPlugin(host) {
     id: "xbloom-grinder.reaplugin",
 
     onLoad(settings) {
+      sendGrind = !!(settings && settings.SendGrind === true);
       driverFactory = {
         create(device) {
           const deviceId =
@@ -952,7 +988,9 @@ function createPlugin(host) {
     onEvent(event) {
       if (!event || typeof event.name !== "string") return;
       const payload = event.payload || {};
-      if (event.name === "storageRead") {
+      if (event.name === "workflowUpdated") {
+        handleWorkflow(payload);
+      } else if (event.name === "storageRead") {
         const waiters = pendingReads.get(payload.key);
         if (waiters) {
           pendingReads.delete(payload.key);

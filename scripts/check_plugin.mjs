@@ -230,6 +230,8 @@ await assert.rejects(() => handlers.setGrindSetting("30"), /not connected/);
   assert.equal(manifest.version, "1.1.0", "manifest version bumped for the surfaces");
   assert.ok(manifest.permissions.includes("api"), "api permission kept");
   assert.ok(manifest.permissions.includes("emit"), "emit permission declared");
+  assert.ok(manifest.permissions.includes("events.workflow"), "events.workflow permission declared");
+  assert.equal(manifest.settings.SendGrind.default, false, "Send Grind is off by default");
   const endpoints = new Map(manifest.api.map((entry) => [entry.id, entry.type]));
   assert.equal(endpoints.get("skin"), "http", "skin is an http endpoint");
   assert.equal(endpoints.get("ui"), "http", "ui is an http endpoint");
@@ -883,6 +885,71 @@ assert.deepEqual(bad.assigned, ["/"], "a non-http returnTo is not followed");
     realWrites.length > mockWrites,
     "after the mock is off, the real driver receives frames again",
   );
+}
+
+// Send Grind: an edited Grind tile reaches the grinder, only with the setting on.
+for (const on of [true, false]) {
+  let factory = null;
+  let release = null;
+  const sent = [];
+  const p = createPlugin({
+    log: () => {},
+    emit: () => {},
+    devices: { bindDriver: async (_id, f) => { factory = f; } },
+  });
+  const tile = (grinderSetting) =>
+    p.onEvent({ name: "workflowUpdated", payload: { context: { grinderSetting } } });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  await p.onLoad({ SendGrind: on });
+  const driver = factory.create({ id: "send-1" });
+  tile("40.00");
+  await driver.connect({
+    gatt: {
+      discoverServices: async () => [SERVICE],
+      subscribe: async () => ({ unsubscribe: async () => {} }),
+      writeWithoutResponse: async (_s, _c, data) => {
+        sent.push(Buffer.from(data, "base64").readUInt32LE(10));
+        if (release === "hold") await new Promise((resolve) => { release = resolve; });
+      },
+      onDisconnect: () => {},
+    },
+    publish: async () => {},
+    reportDisconnected: async () => {},
+  });
+  await settle();
+  assert.deepEqual(sent, [], "loading and connecting never set the grinder");
+
+  tile("30.00");
+  await settle();
+  tile("30.00");
+  tile("espresso/A");
+  tile(undefined);
+  await settle();
+  assert.deepEqual(sent, on ? [30] : [], "one edit, one write; text is ignored");
+
+  tile("95");
+  await settle();
+  tile("12.4");
+  await settle();
+  assert.deepEqual(sent, on ? [30, 80, 12] : [], "held to the range, whole numbers");
+
+  if (on) {
+    release = "hold";
+    tile("20");
+    await settle();
+    tile("21");
+    tile("12");
+    const go = release;
+    release = null;
+    go();
+    await settle();
+    assert.deepEqual(sent, [30, 80, 12, 20, 12], "the last edit wins, even back to the old value");
+  }
+
+  await driver.disconnect();
+  tile("50");
+  await settle();
+  assert.equal(sent.length, on ? 5 : 0, "nothing is sent without a grinder");
 }
 
 console.log("check_plugin: OK (BLE writes match the observed device behavior)");

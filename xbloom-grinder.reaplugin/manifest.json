@@ -10,7 +10,8 @@
     "log",
     "api",
     "pluginStorage",
-    "emit"
+    "emit",
+    "events.workflow"
   ],
   "drivers": [
     {
@@ -52,6 +53,13 @@
     }
   ],
   "settings": {
+    "SendGrind": {
+      "type": "boolean",
+      "label": "Send Grind",
+      "description": "The Grind tile sets the grinder. Changing profile or recipe changes the tile too, so it also sets the grinder.",
+      "default": false,
+      "secure": false
+    },
     "MockGrinder": {
       "type": "boolean",
       "label": "Mock grinder",
