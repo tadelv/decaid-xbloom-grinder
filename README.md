@@ -53,7 +53,9 @@ while Decaid shows the grinder connected but the plugin has no live session hang
 until the host's 10 s invocation timeout, which Decaid treats as a protocol
 failure and disconnects the device.
 
-The driver itself needs no particular Decaid release. See
+The plugin needs Decaid 0.8.6 or later: the `events.workflow` permission behind
+[Send Grind](#send-grind) does not exist before it, and an older Decaid refuses a
+manifest that asks for it. See
 [Dashboard surfaces](#dashboard-surfaces) for the one optional extra that does
 need a newer skin.
 
@@ -98,12 +100,31 @@ Grind and rpm are also persisted per device (Decaid's plugin `host.storage`) as
 the **defaults** applied on connect, through the `settings` device surface
 below.
 
+### Send Grind
+
+An off-by-default plugin setting (`SendGrind`). With it on, changing Streamline's
+Grind tile sets the grinder. Decaid delivers the workflow through
+`events.workflow`; when `context.grinderSetting` changes, the plugin rounds it to a
+whole number, holds it to 1–80 and sends it through the same `setGrindSetting` the
+other controls use.
+
+- The workflow Decaid sends when the plugin loads is the starting point, not an
+  edit, so loading or reconnecting never sets the grinder.
+- Switching profile or recipe changes the tile, so it sets the grinder too.
+- Values that arrive while a write is in flight are not queued: the last one wins.
+- Changing the setting reloads the plugin, so the grinder has to be reconnected
+  (see [After installing or updating](#after-installing-or-updating)).
+
+There is no matching "Follow Grinder". The plugin only knows the last value it
+sent, because the meaning of the grinder's own dial events is unconfirmed, so
+following it would write a default over the tile's value.
+
 ## Dashboard surfaces
 
 A skin on the Streamline plugin-surfaces protocol can draw a fixed set of UI
 pieces for a plugin that answers its `skin` endpoint, and runs only actions it
 knows — no plugin code runs in the skin. The driver needs no particular Decaid
-release; these surfaces are strictly additive and stay inert until the skin can
+release beyond that; these surfaces are strictly additive and stay inert until the skin can
 read them, which needs a Streamline build carrying its `docs/plugin-surfaces.md`
 (its **main** branch today — the last release, v0.2.13, predates the spec).
 
@@ -127,8 +148,9 @@ follow-up `skin` read shows the truth. With no grinder bound or connected it
 answers `503` rather than hanging.
 
 **Why a `call` pill, not a `tile-mode` or `stepsize`.** Streamline's own Grind
-value is only recorded with the shot — it does **not** command the grinder — so
-Decaid's `-`/`+` and a `stepsize` never reach the device. A `call` is the one
+value is only recorded with the shot — it does **not** command the grinder unless
+[Send Grind](#send-grind) is on — so by default Decaid's `-`/`+` and a `stepsize`
+never reach the device. A `call` is the one
 skin action that runs plugin code, so the grind pill is the control. A
 `tile-mode` would command the device as well, but a mode owns the tile's value
 and replaces a `tile-line` on the same tile (both use the space under the
