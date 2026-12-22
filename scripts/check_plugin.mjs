@@ -227,7 +227,7 @@ await assert.rejects(() => handlers.setGrindSetting("30"), /not connected/);
   const manifest = JSON.parse(
     readFileSync(join(root, "xbloom-grinder.reaplugin/manifest.json"), "utf8"),
   );
-  assert.equal(manifest.version, "1.1.0", "manifest version bumped for the surfaces");
+  assert.equal(manifest.version, "1.2.0", "manifest version bumped for Send Grind");
   assert.ok(manifest.permissions.includes("api"), "api permission kept");
   assert.ok(manifest.permissions.includes("emit"), "emit permission declared");
   assert.ok(manifest.permissions.includes("events.workflow"), "events.workflow permission declared");
